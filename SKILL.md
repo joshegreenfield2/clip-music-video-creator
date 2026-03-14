@@ -21,29 +21,44 @@ Take a music video URL → detect every camera cut → slice into clips → find
 
 ## Master Folder Structure
 
-All clip music video projects live in `~/Documents/ClipMusicVideos/`:
+All video generation projects live under `~/Documents/ClipVideoGeneration/`. Songs are shared at the top level across all project types. Each project type has its own `videos/` and `exports/` folders.
 
 ```
-~/Documents/ClipMusicVideos/
-├── songs/                              # Shared song assets (reused across ALL videos using same song)
+~/Documents/ClipVideoGeneration/
+├── songs/                              # SHARED song assets (reused across ALL project types)
 │   └── <song-name>--<artist>/
 │       ├── chorus.mp3                  # Chorus audio clip
 │       ├── lyrics.json                 # Canonical word-level timing (Whisper + official lyrics)
 │       ├── beats.json                  # Beat grid (madmom)
 │       └── info.json                   # Song metadata + YouTube URL
 │
-├── videos/                             # Individual video edit projects (numbered sequentially)
-│   └── <NN>-<descriptive-name>/
-│       ├── source.mp4                  # Downloaded scene pack
-│       ├── info.json                   # YouTube URL, title, song reference
-│       ├── clips/                      # Sliced scene clips
-│       ├── thumbnails/                 # Frame thumbnails for clip selection
-│       ├── dialogue/                   # Isolated vocal tracks (demucs)
-│       └── project/                    # Remotion project (src/, public/, package.json, etc.)
+├── clip-music-videos/                  # WITH dialogue bookends (love story, themed edits)
+│   ├── videos/                         # Individual video edit projects (numbered sequentially)
+│   │   └── <NN>-<descriptive-name>/
+│   │       ├── source.mp4              # Downloaded scene pack
+│   │       ├── info.json               # YouTube URL, title, song reference
+│   │       ├── clips/                  # Sliced scene clips
+│   │       ├── thumbnails/             # Frame thumbnails for clip selection
+│   │       ├── dialogue/               # Isolated vocal tracks (demucs)
+│   │       └── project/                # Remotion project (src/, public/, package.json, etc.)
+│   └── exports/                        # Final rendered videos
+│       └── <NN>_<Name>.mp4
 │
-└── exports/                            # Final rendered videos
-    └── <NN>_<Name>.mp4
+└── music-edits/                        # WITHOUT dialogue (pure beat-synced clip montages)
+    ├── videos/                         # Same per-video structure as above (minus dialogue/)
+    │   └── <NN>-<descriptive-name>/
+    │       ├── source.mp4
+    │       ├── info.json
+    │       ├── clips/
+    │       ├── thumbnails/
+    │       └── project/
+    └── exports/
+        └── <NN>_<Name>.mp4
 ```
+
+**Which type to use:**
+- **clip-music-videos/** — When the edit has dialogue bookends (intro/outro speech from the source video). Uses sidechain ducking, demucs vocal isolation, dialogue subtitles.
+- **music-edits/** — When the edit is purely beat-synced clips with music and lyrics. No dialogue extraction, no demucs, no sidechain. Simpler pipeline (skip steps 9a-9h).
 
 ## Song Asset Reuse (CRITICAL)
 
@@ -92,7 +107,7 @@ YouTube URL
   ↓
 10. Build Remotion project (clips cut on beats, lyrics from songs/ folder)
   ↓
-11. Render to exports/ folder
+11. Render to clip-music-videos/exports/ or music-edits/exports/
 ```
 
 ## Step 1: Download
