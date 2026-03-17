@@ -648,7 +648,13 @@ ffmpeg -i source.mp4 -ss <start_time> -t <duration> -an \
 
 **NEVER use `OffthreadVideo`'s `startFrom` prop for dialogue clips** — it seeks to the nearest keyframe, not the exact frame, causing lip sync drift. Instead, extract the video from the exact same timestamp range as the audio so both start at frame 0 = first word.
 
-**Padding rule**: Always add 1-2 seconds of padding AFTER the last word. Speech tails off — cutting exactly at the last word's Whisper timestamp will truncate it. Extract generously, then verify.
+**Padding rule**: Always add 2 seconds of padding AFTER the estimated last word timestamp. Speech tails off — cutting exactly at the last word's Whisper timestamp will truncate it. Extract generously, then verify through the Dialogue Validation Loop (Step 9e-ii).
+
+**DIALOGUE_END MUST be calculated from actual Whisper word timing, NOT estimated or hardcoded.**
+- Run the ensemble alignment (Step 9e) BEFORE setting DIALOGUE_END
+- Formula: `DIALOGUE_END = ceil((ensemble_last_word_end + 0.8) * fps)`
+- NEVER hardcode DIALOGUE_END without checking against actual speech duration
+- The 0.8s breathing room accounts for speech tails and natural silence after the last word
 
 ### Step 9d: Isolate Vocals with Demucs
 
@@ -718,6 +724,46 @@ segments, info = model.transcribe(audio_path, word_timestamps=True, language="en
 - faster-whisper confidence > 0.9 → use faster-whisper timing
 - Both sources agree within 60ms → average them
 - Otherwise → use Whisper API timing
+
+### Step 9e-ii: Dialogue Validation Loop (MANDATORY for all dialogue videos)
+
+This is a deterministic, gated validation pipeline. Every gate is NON-NEGOTIABLE. If a gate fails, the pipeline loops back and fixes before proceeding. A dialogue video should NEVER be exported with truncated speech.
+
+#### Phase 1: Extract + Verify
+
+1. Extract dialogue clip with `-ss` AFTER `-i` for frame accuracy
+2. Add 2s padding after the estimated last word timestamp
+3. Run Whisper API word-level on the extracted audio
+4. Run faster-whisper (local, medium model) on the same audio
+5. Ensemble: take the LATER end time of the two sources for the last word
+6. **GATE CHECK**: If last word ends within 0.3s of clip end → re-extract with more padding, repeat from step 3
+
+#### Phase 2: Calculate + Validate Timing
+
+7. `DIALOGUE_END_SECONDS = last_word_end + 0.8` (breathing room)
+8. `DIALOGUE_END_FRAMES = ceil(DIALOGUE_END_SECONDS * 30)`
+9. **GATE CHECK**: If `DIALOGUE_END_FRAMES > total_frames * 0.35` → the dialogue line is too long for this song length. Either:
+   - Choose a shorter dialogue line, OR
+   - Use a longer song version
+10. `MONTAGE_START = DIALOGUE_END_FRAMES` (snap to nearest beat)
+11. Verify montage has enough frames remaining for at least 4 clips
+
+#### Phase 3: Post-Render QA
+
+12. After rendering, extract audio from the rendered MP4
+13. Run Whisper on the rendered audio (just the first `DIALOGUE_END_SECONDS`)
+14. **GATE CHECK**: Compare detected words to expected dialogue text
+    - If any expected word is MISSING → the dialogue was truncated
+    - Re-check DIALOGUE_END timing, increase if needed, re-render
+15. If all words present → PASS, video is good
+
+#### Summary of gates
+
+| Gate | Check | On Failure |
+|------|-------|------------|
+| Gate 1 (Phase 1, step 6) | Last word ends > 0.3s before clip end | Re-extract with more padding, re-run Whisper |
+| Gate 2 (Phase 2, step 9) | DIALOGUE_END_FRAMES <= 35% of total | Choose shorter line or longer song |
+| Gate 3 (Phase 3, step 14) | All expected words detected in render | Increase DIALOGUE_END, re-render |
 
 ### Step 9f: Song Length & Natural Fade-Out
 
